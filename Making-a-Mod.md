@@ -145,7 +145,7 @@ void OnVSync(VSyncEvent e)
 
 a port can declare its own events, so always check what the target port exposes
 
-## Settings
+## Settings (OUTDATED)
 
 `DrawSettings` is drawn inside the mods panel, use it for options. you have to make them persist yourself with the runtime config:
 
