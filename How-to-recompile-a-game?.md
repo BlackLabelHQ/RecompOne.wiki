@@ -1,3 +1,5 @@
+# THIS PAGE IS OUTDATED
+
 ## Requirements
 
 - dotnet 10 SDK
