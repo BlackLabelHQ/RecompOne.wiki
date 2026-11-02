@@ -192,7 +192,7 @@ With a wrapper it reads like normal code, and the address lives in one place ins
 int hp = Player.Hp;
 ```
 
-SymphonyRecomp is a port that does this, see [SymphonyRecomp Modding Wrappers](https://github.com/BlackLabelHQ/SymphonyRecomp/wiki/SymphonyRecomp-Modding-Wrappers) for what a finished set can look like
+SymphonyRecomp is a port that does this, see [SymphonyRecomp Modding Wrappers](https://github.com/BlackLabelHQ/SymphonyRecomp/wiki/Modding-Wrapers) for what a finished set can look like
 
 ### Writing wrappers for your port
 
