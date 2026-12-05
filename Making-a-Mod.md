@@ -1,48 +1,46 @@
-# Note
+Mods are shipped as C# source, the port will compile them on startup, so there is no build step on your side!
 
-you do not need the dotnet SDK to write a mod since mods ship as C# source and the runtime compiles them on startup, so there is no build step on your side!
+## Requirements
+- A text editor of your preference
+- Optionally: the dotnet SDK
 
-## Mod layout
-
-A mod is a folder inside the port's `mods/` directory, next to the executable:
+## Mod Layout
+The mod is placed in the `mods/` directory, and its structure should look like the following:
 
 ```
 mods/
-  mymod/
-    mod.json > the manifest
-    mod-icon.png > optional, shown in the mods panel
-    source/
-      MyMod.cs > your code, can be more files, just showing one as an example
+    mymod/
+        mod.json
+        mod-icon.png
+        source/
+            MyMod.cs
 ```
 
-every `.cs` file under the mod folder is compiled, `source/` is jst a convention, a mod can also be a single `.zip` with the same contents since the runtime reads it without extracting
+All cs files will be compiled automatically, `source/` is just a convention.
+You can also package your mod as a zip with the same structure.
 
-## The mods manfest
-
-`mod.json` describes the mod:
+## Manifest
+The mod.json is the `manifest` file, it defines the information of the mod, and it should be structured as follows:
 
 ```json
 {
-  "id": "mymod",
-  "name": "My Mod",
-  "version": "1.0.0",
-  "author": "you",
-  "description": "what the mod does",
-  "dependencies": []
+    "id": "mymod",
+    "name": "My Mod",
+    "version": "1.0.0",
+    "author": "you",
+    "description": "what the mod does",
+    "defaultEnabled": false,
+    "dependencies": []
 }
 ```
 
-Fields:
+`id` must be unique, mods are identified by it, so if another mod uses the same id it will be ignored
+`name` what is shown in the mod menu
+`dependencies` the list of mod IDs that should be loaded and enabled before this mod
+`defaultEnabled` if this mod should enable itself after installing
 
-- `id` unique id, mods are keyed by it. duplicated ids are skipped
-- `name` shown in the mods panel
-- `dependencies` ids of mods that must load before this one
-
-keep in mind that mods are disabled by default, the user enables them in the mods panel (choice is remembered for the next startup)
-
-## The mod class
-
-Any public class that implements `IMod` is created and loaded as in:
+## The Mod Class
+Any class that implements `IMod` will be loaded and instantiated:
 
 ```csharp
 using RecompOne.Runtime.Modding;
@@ -51,26 +49,28 @@ public class MyMod : IMod
 {
     public void OnLoad()
     {
-        // runs once after the mod is loaded
     }
 
     public void OnUnload()
     {
-        // undo whatever OnLoad did, the user can disable a mod at runtime
     }
 
     public void DrawSettings()
     {
-        // optional, ImGui calls are fine here, this is used to draw the settings pane on the mod menu
     }
 }
 ```
 
-`OnUnload` is important, a mod can be turned off without restarting the game so anything you registered has to be removed here or it keeps running
+`OnLoad` runs once when the mod gets activated
+`OnUnload` runs once when the mod is deactivated
+`DrawSettings` renders the mod's UI elements in its page (see [Settings](#settings) further below)
+
+> Only `OnLoad` is mandatory
+
+Players can disable a mod without restarting the game, so everything you register in `OnLoad` must be cleared in `OnUnload`, otherwise it will keep running. Hooks are removed automatically.
 
 ## Hooks
-
-A hook is a static method that runs around a game function, you mark it with an attribute then the runtime finds it by reflection and attaches it
+A hook is a method that will run around the game's functions, to create one use the following function attributes:
 
 ```csharp
 using RecompOne.Runtime.Context;
@@ -84,45 +84,78 @@ public class MyMod : IMod
     [PostHook("dra", "LoadRoomLayer")]
     public static void OnRoomLoad(CpuContext c, IMemory m)
     {
-        // custom code goes here
+        //custom code goes here
     }
 }
 ```
 
-the three attributes you have to know, them take the overlay and the function name (or address)
+> The overlay and function names come from the port's config and function maps, if you do not know them you can use the addresses directly (see further below)
 
-- `[PreHook(overlay, function)]` runs before the function. use `bool` and return `false` to skip the original, if it is void it acts like a true returning method
-- `[PostHook(overlay, function)]` runs after the function
-- `[Replace(overlay, function)]` replaces the function. it can also optionally take a `Action<CpuContext, IMemory>` parameter to call the original when you want to
+`PreHook` runs **before** the function, if it returns false the original function will be skipped, a void prehook defaults to returning true (never skips the function)
+`PostHook` runs **after** the function
+`Replace` runs in place of the function, if you add an `Action<CpuContext, IMemory>` as the first parameter you get the original function, so it can be called if you need it
 
 ```csharp
 [Replace("dra", "SomeFunction")]
 public static void MyVersion(Action<CpuContext, IMemory> orig, CpuContext c, IMemory m)
 {
-    // do something before
+    //code before the original
     orig(c, m);
-    // do something after
+    //code after the original
 }
 ```
 
-you can also use `Address` instead of the name if needed
+As mentioned above, you can also use the address directly:
 
 ```csharp
 [PreHook("dra", Address = 0x800FE044)]
 ```
 
-Rules worht knowing:
+### Important to know
 
-- Hook methods must be `static`. if your logic needs instance state, keep a static reference to your mod in `OnLoad` (or a singletron)
-- The same method can carry several attributes, so one method can hook many functions
-- Every `post` hook runs, they wont compete with each other ideally
-- Only one `replace` can own a function, the first mod to claim it wins and the others are logged and ignored, priority will be added in the future
+When multiple mods hook the same function, every prehook will run (even if one of them returns false, and if it does the function will be skipped), and every posthook will run too, even if the original was skipped.
 
-keep in mind the recompiled code mirrors the original assembly, so modding here is closer to rom hacking than to source modding.
+Only one replace can own a function at a time, if more than one mod tries to replace the same function the first one will win, and the others will be logged and ignored, a priority system will be added in the future.
+
+Hook methods must be static.
+
+A single method can have more than one attribute and hook several functions.
+
+The function arguments are in registers A0 through A3, and the return value is placed in V0.
+
+Keep in mind that the recompiled code is a mirror of the assembly, so modding in this environment is more similar to rom hacking than source modding, if a decompilation is available you can use it as a reference to better understand the code.
+
+Wrappers can make this process much easier (see [Wrappers](#wrappers) further below).
+
+## Calling Game Functions
+To call a game function you have to:
+
+1. Save the CPU context with `Snapshot()`.
+2. Set the arguments in A0 through A3.
+3. Call the function through the dispatcher.
+4. Read the return value from V0.
+5. Restore the context with `Restore()`.
+
+```csharp
+using RecompOne.Runtime.Dispatch;
+
+var snap = c.Snapshot();
+c.A0 = 0x12;
+Dispatcher.Call(c, m, 0x800FE044);
+uint ret = c.V0;
+c.Restore(snap);
+```
+
+> Always restore the context, the hook uses the same CPU context the game is running on, so leaving the registers dirty will break whatever the game was executing when the hook ran
+
+Outside of a hook (when clicking a menu, for example) you can use `RecompOne.Runtime.Runtime.Cpu` and `RecompOne.Runtime.Runtime.Mem`.
+
+### Important to know
+
+Be aware that code outside of a hook runs on the main thread while the game keeps running on its own thread, so keep the writes small there.
 
 ## Events
-
-the runtime and the port can dispatch events and listening to them is usually simpler than hooking a function as in:
+Events are dispatched by the runtime and by the port, listening to them is usually simpler than hooking a function:
 
 ```csharp
 using RecompOne.Runtime.Events;
@@ -137,72 +170,87 @@ public void OnUnload()
     Event.RemoveListener<VSyncEvent>(OnVSync);
 }
 
-void OnVSync(VSyncEvent e)
+static void OnVSync(VSyncEvent e)
 {
-    // runs once per frame
+    //runs once per frame
 }
 ```
 
-a port can declare its own events, so always check what the target port exposes
+> Ports can declare their own events, so check what the port exposes, the runtime events are listed in the [Runtime API](https://github.com/BlackLabelHQ/RecompOne/wiki/Runtime-API#events)
 
-## Settings (OUTDATED)
-
-`DrawSettings` is drawn inside the mods panel, use it for options. you have to make them persist yourself with the runtime config:
+## Settings
+Options are created with `Options`, and will be saved to the player's `settings.json` automatically:
 
 ```csharp
-using ImGuiNET;
+using RecompOne.Runtime.Config;
+using RecompOne.UI;
 
-const string Prefix = "mods.mymod.";
-
-public void DrawSettings()
+public class MyMod : IMod
 {
-    if (ImGui.Checkbox("Enable thing", ref _enabled)) Save();
-}
+    static readonly Option<bool> Enabled = Options.Bool("mods.mymod.enabled", true);
+    static readonly Option<float> Speed = Options.Float("mods.mymod.speed", 1f);
 
-void Save()
-{
-    RecompOne.Runtime.Runtime.View.SetBool(Prefix + "enabled", _enabled); //this api is subject to change in the near future
-    RecompOne.Runtime.Runtime.SaveView();
-}
+    public void OnLoad() { }
 
-void Load()
-{
-    _enabled = RecompOne.Runtime.Runtime.View.GetBool(Prefix + "enabled", true);
+    public void DrawSettings()
+    {
+        var on = Enabled.Value;
+        if (Ui.Toggle("Enabled", ref on)) Enabled.Value = on;
+
+        var speed = Speed.Value;
+        if (Ui.Slider("Speed", ref speed, 0.5f, 2f)) Speed.Value = speed;
+    }
 }
 ```
 
-Ideally prefix your keys with the mod id so two mods never collide
+`Options.Bool`, `Options.Int`, `Options.Float`, `Options.String` and `Options.Enum` create an option with a key and a default value
+`Value` reads and writes the option
+`Changed` is called when the value changes
+
+> Prefix your keys with the mod id so two mods never collide
+
+The `Ui` components work on both the desktop interface and Big Picture, raw ImGui calls will also work, but they will look out of place in Big Picture.
+
+## Menus
+A mod can also add entries to the menu bar, just remember to remove them in `OnUnload`:
+
+```csharp
+using RecompOne.UI;
+
+public void OnLoad() => MenuRegistry.BarItem("My Mod", OpenWindow);
+public void OnUnload() => MenuRegistry.Remove("My Mod");
+```
+
+> Text that is not a localization key will be shown as is, so plain text works fine for mods
+
+See [Setting up the Runtime](https://github.com/BlackLabelHQ/RecompOne/wiki/Setting-up-the-Runtime#menus) for everything the menus support.
+
+## Assets
+Mods can replace XA audio and reload asset packs through `AssetApi`, see [Asset Packs](https://github.com/BlackLabelHQ/RecompOne/wiki/Asset-Packs#for-mods).
+
+> For art, ship an asset pack along with the mod, it needs no code and the player can disable it separately
 
 ## Wrappers
-
-Hooks give you a `CpuContext` and an `IMemory`, which means raw addresses, that works, but it is verbose and every mod ends up rediscovering the same offsets
-
-A port can ship wrappers to hide that, and mods can use them directly. this is very worth doing and it is the difference between a mod being readable and being a miserable pile of magic numbers
-
-Reading the player's hp without wrappers means knowing the address and the width: (following example uses SymphonyRecomp wraper as an example)
-
+Hooks give you a `CpuContext` and an `IMemory`, which means using raw addresses everywhere, wrappers hide those addresses behind named properties, so instead of:
 
 ```csharp
 int hp = (int)m.ReadU32(0x80012340);
 ```
 
-With a wrapper it reads like normal code, and the address lives in one place instead of in every mod:
+you can write:
 
 ```csharp
 int hp = Player.Hp;
 ```
 
-SymphonyRecomp is a port that does this, see [SymphonyRecomp Modding Wrappers](https://github.com/BlackLabelHQ/SymphonyRecomp/wiki/Modding-Wrapers) for what a finished set can look like
+> SymphonyRecomp has a full set of wrappers, see [SymphonyRecomp Modding Wrappers](https://github.com/BlackLabelHQ/SymphonyRecomp/wiki/Modding-Wrapers) for what a finished set can look like
 
-### Writing wrappers for your port
+### Writing Wrappers for a Port
+Wrappers are plain C# in the port, here are some patterns that cover most of what a game needs:
 
-Wrappers are plain C# in the port, there are some "patterns" that cover most of what a game needs if you are going to make a port, such as:
-
-**Values at a fixed address.** A static class with properties over a base and offsets:
+**Values at a fixed address**, a static class with properties over a base address and offsets:
 
 ```csharp
-namespace MyGame;
-
 public static class Player
 {
     const uint Base = 0x80012340;
@@ -213,61 +261,43 @@ public static class Player
 }
 ```
 
-**A struct the game does heavy use** Take the address in the constructor and expose the fields, so the same class works for any instance as of:
+**A struct with many instances**, take the address in the constructor, so the same class works for any instance:
 
 ```csharp
-public sealed class Enemy
+public sealed class Enemy(uint addr)
 {
     public const int Stride = 0x40;
-    public readonly uint Addr;
-    public Enemy(uint addr) => Addr = addr;
-
+    public readonly uint Addr = addr;
     static IMemory M => RecompOne.Runtime.Runtime.Mem!;
 
     public int PosX { get => (int)M.ReadU32(Addr + 0x00); set => M.WriteU32(Addr + 0x00, (uint)value); }
     public int Hp { get => (short)M.ReadU16(Addr + 0x10); set => M.WriteU16(Addr + 0x10, (ushort)value); }
     public bool IsAlive => Hp > 0;
 }
-```
 
-Then give mods a way to walk the table instead of doing pointer math wich can be prone to error:
-
-```csharp
 public static class Enemies
 {
     const uint Table = 0x80020000;
     public const int Count = 64;
 
     public static Enemy At(int i) => new(Table + (uint)(i * Enemy.Stride));
-
-    public static IEnumerable<Enemy> Alive()
-    {
-        for (int i = 0; i < Count; i++)
-        {
-            var e = At(i);
-            if (e.IsAlive) yield return e;
-        }
-    }
 }
 ```
 
-**Constants as enums.** Ids the game uses for stuff:
+**Constants as enums**, for the ids the game uses:
 
 ```csharp
 public enum Weapon { None = 0, Sword = 1, Axe = 2, Spear = 3 }
 ```
 
-**Calling game functions.** This is the one that is not obvious so here is the explanation: Save the cpu context, put the arguments in the argument registers, call through the dispatcher, read the return from `V0`(or what the function uses), then restore the context to not break the game function path:
+**Game functions**, a method that does the call for you (see [Calling Game Functions](#calling-game-functions)):
 
 ```csharp
-using RecompOne.Runtime.Context;
-using RecompOne.Runtime.Dispatch;
-
 public static class GameApi
 {
     const uint PlaySfxAddr = 0x80045678;
 
-    public static uint Call(uint funcAddr, uint a0 = 0, uint a1 = 0, uint a2 = 0, uint a3 = 0)
+    public static uint Call(uint addr, uint a0 = 0, uint a1 = 0, uint a2 = 0, uint a3 = 0)
     {
         var c = RecompOne.Runtime.Runtime.Cpu;
         var m = RecompOne.Runtime.Runtime.Mem;
@@ -275,7 +305,7 @@ public static class GameApi
 
         var snap = c.Snapshot();
         c.A0 = a0; c.A1 = a1; c.A2 = a2; c.A3 = a3;
-        Dispatcher.Call(c, m, funcAddr);
+        Dispatcher.Call(c, m, addr);
         uint ret = c.V0;
         c.Restore(snap);
         return ret;
@@ -285,13 +315,12 @@ public static class GameApi
 }
 ```
 
-The snapshot and restore is inportant, you are using the same cpu context the game is running on so by leaving registers dirty corrupts whatever was in the middle of executing in the game's function path
+> If you are making a port, try to provide wrappers for at least the player, the entity table and the game state
 
-If you are the one making the port, adding wrappers is the best thing you can do for modders! try to provide at least wrpaers for the player, the entity table, and the game state, the more wrapers your port exposes the easier modding will be for your port!
+## Editor Support
+You can create a .csproj referencing the port's DLLs to get autocompletion and error checking working, this is not needed, but it helps.
 
-## Extra Note
-You can create a .csproj referencing the port to get autocompletion and linter working, this is not deeded but it helps
-
-## Next steps
-
-- todo
+## Next Steps
+- [Runtime API](https://github.com/BlackLabelHQ/RecompOne/wiki/Runtime-API)
+- [Asset Packs](https://github.com/BlackLabelHQ/RecompOne/wiki/Asset-Packs)
+- TODO
