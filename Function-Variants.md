@@ -210,20 +210,6 @@ When a function has a variant and [patches](https://github.com/BlackLabelHQ/Reco
 4. The original function
 5. `post` patches
 
-## Errors
-The recompiler stops instead of generating something wrong:
-
-- `variant rules that matched nothing` a rule found nothing, listed as `group/overlay: rule`
-- `<function> not found in <overlay>` the function does not exist there, use `without`
-- `already has a variant` the function is in two groups
-- `unknown role` a typo in a role name
-- `has no literal` `replaceImmediate` found the instruction, but its constant is not a plain hex literal
-- `has a variant but is stubbed or replaced` there is no code to build a variant from, remove one of the two
-
-```
-variant rules that matched nothing:
-  text/town: replaceCall DrawGlyph
-```
 
 ### Important to know
 
