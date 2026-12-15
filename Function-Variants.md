@@ -210,9 +210,3 @@ When a function has a variant and [patches](https://github.com/BlackLabelHQ/Reco
 4. The original function
 5. `post` patches
 
-
-### Important to know
-
-Group rules only need to match once per overlay, role rules must match in every function that uses them.
-
-The generated files are already written when this error shows up, so fix the rule and recompile before building.
